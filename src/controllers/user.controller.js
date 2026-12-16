@@ -6,12 +6,13 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 
 
 const registerUser= asyncHandler(async (req,res) => {
-    res.status(200).json({
-        message:"ok"
-    })
-
+    
     const {fullName,email,username,password} = req.body
-    console.log("email: ",email)
+    // console.log("email: ",email)
+
+    //  res.status(200).json({
+    //     message:"Hello"
+    // })
 
     if(
         [fullName,email,username,password].some((field) => field?.trim()==="")
@@ -19,7 +20,7 @@ const registerUser= asyncHandler(async (req,res) => {
         throw new ApiError(400,"fullname is required")
     }
 
-    const existedUser=User.findOne({
+    const existedUser = await User.findOne({
 
         $or: [{email} , {username}]
 
@@ -29,8 +30,12 @@ const registerUser= asyncHandler(async (req,res) => {
         throw new ApiError(409,"User with email or username already exist")
     }
 
-    const avatarLocalPath = req.files?.avatar[0]?.path
-    const coverImageLocalPath = req.files?.coverImage[0]?.path
+    const avatarLocalPath = req.files?.avatar?.[0]?.path
+
+    let coverImageLocalPath;
+    if(req.files && Array.isArray(req.files.coverImage) && req.files.coverImage.length>0){
+        coverImageLocalPath=req.files.coverImage[0].path
+    }
 
     if(!avatarLocalPath){
         throw new ApiError(400, "Avatar is required")
@@ -65,8 +70,8 @@ const registerUser= asyncHandler(async (req,res) => {
         new ApiResponse(200, createdUser, "User registered Successfully")
     )
 
-})
+    })
 
 
 
-export{registerUser}
+    export{registerUser}
