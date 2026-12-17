@@ -3,10 +3,15 @@ import {ApiError} from "../utils/ApiError.js"
 import {User} from "../models/user.model.js"
 import {uploadOnCloudinary} from "../utils/cloudinary.js" 
 import { ApiResponse } from "../utils/ApiResponse.js";
+import jwt from "jsonwebtoken";
 
 const generateAccessAndRefreshTokens = async(userId) => {
     try{
        const user = await User.findById(userId)
+
+    if (!user) {
+          throw new ApiError(404, "User not found")
+    }
        const accessToken = user.generateAccessToken()
        const refreshToken = user.generateRefreshToken()
 
@@ -31,7 +36,7 @@ const registerUser= asyncHandler(async (req,res) => {
     // })
 
     if(
-        [fullName,email,username,password].some((field) => field?.trim()==="")
+        [fullName,email,username,password].some((field) => !field || field.trim()==="")
     ){
         throw new ApiError(400,"fullname is required")
     }
@@ -59,7 +64,7 @@ const registerUser= asyncHandler(async (req,res) => {
 
     const avatar = await uploadOnCloudinary(avatarLocalPath)
 
-    const coverImage = await uploadOnCloudinary(coverImageLocalPath)
+    const coverImage = coverImageLocalPath ? await uploadOnCloudinary(coverImageLocalPath) : null
 
     if(!avatar){
         throw new ApiError(400, "Avatar is required")
@@ -69,7 +74,7 @@ const registerUser= asyncHandler(async (req,res) => {
         fullName,
         avatar: avatar.url,
         coverImage: coverImage?.url || "",
-        email,
+        email: email.toLowerCase(),
         password,
         username: username.toLowerCase()
     })
@@ -83,7 +88,7 @@ const registerUser= asyncHandler(async (req,res) => {
     }
 
     return res.status(201).json(
-        new ApiResponse(200, createdUser, "User registered Successfully")
+        new ApiResponse(201, createdUser, "User registered Successfully")
     )
 
     })
@@ -92,18 +97,24 @@ const registerUser= asyncHandler(async (req,res) => {
 
         const{email,username,password} = req.body
 
-        if(!username || !email){
+        if(!(username || email)){
             throw new ApiError(400, "username or email is required")
         }
 
-        const user = await User.findOne({
-            $or: [{username} , {email}]
-        })
+      const user = await User.findOne({
+         $or: [
+            ...(username ? [{ username: username.toLowerCase() }] : []),
+            ...(email ? [{ email: email.toLowerCase() }] : [])
+        ]
+        });
 
         if(!user){
             throw new ApiError(404,"User does not exist")
         }
 
+        if (!password) {
+              throw new ApiError(400, "password is required");
+        }
         const isPasswordValid = await user.isPasswordCorrect(password)
 
         if(!isPasswordValid){
@@ -132,11 +143,11 @@ const registerUser= asyncHandler(async (req,res) => {
     })
 
     const logoutUser = asyncHandler(async(req,res) => {
-       User.findByIdAndUpdate(
+        await User.findByIdAndUpdate(
             req.user._id,
             {
-                $set: {
-                    refreshToken: undefined
+                $unset: {
+                    refreshToken: 1
                 }
             },
             {
@@ -157,4 +168,51 @@ const registerUser= asyncHandler(async (req,res) => {
     
     })
 
-    export{registerUser,loginUser,logoutUser}
+
+        const refreshAccessToken = asyncHandler(async (req,res) => {
+            const incomingRefreshToken = req.cookies.refreshToken || req.body.refreshToken
+
+            if(!incomingRefreshToken){
+                throw new ApiError(401, "Unauthorized request")
+            }
+
+            try{
+
+            const decodedToken = jwt.verify(
+                incomingRefreshToken , process.env.REFRESH_TOKEN_SECRET
+            )
+
+            const user = await User.findById(decodedToken?._id)
+
+            if(!user){
+                throw new ApiError(401, "Invalid refresh token")
+            }
+
+            if(incomingRefreshToken !== user?.refreshToken){
+                throw new ApiError(401, "refresh token is expired or used")
+            }
+
+            const options = {
+                httpOnly: true,
+                secure: true
+            }
+
+            const {accessToken,newRefreshToken} = await generateAccessAndRefreshTokens(user._id)
+
+            return res.status(200)
+                .cookie("accessToken", accessToken, options)
+                .cookie("refreshToken", newRefreshToken, options)
+                .json(
+                    new ApiResponse(
+                        200,
+                        {accessToken, refreshToken: newRefreshToken}, "Access Token Refreshed"
+                    )
+                )
+            }
+
+            catch(error){
+                throw new ApiError(401,error?.message || "Invalid refresh Tokens")
+            }
+
+        })
+    export{registerUser,loginUser,logoutUser,refreshAccessToken}
