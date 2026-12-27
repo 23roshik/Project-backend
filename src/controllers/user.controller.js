@@ -143,7 +143,7 @@ const registerUser= asyncHandler(async (req,res) => {
         
     })
 
-    const logoutUser = asyncHandler(async(req,res) => {
+    const logoutUser = asyncHandler( async (req,res) => {
         await User.findByIdAndUpdate(
             req.user._id,
             {
@@ -171,7 +171,7 @@ const registerUser= asyncHandler(async (req,res) => {
 
 
     const refreshAccessToken = asyncHandler(async (req,res) => {
-            const incomingRefreshToken = req.cookies.refreshToken || req.body.refreshToken
+            const incomingRefreshToken = req.cookies?.refreshToken || req.body?.refreshToken
 
             if(!incomingRefreshToken){
                 throw new ApiError(401, "Unauthorized request")
@@ -198,7 +198,8 @@ const registerUser= asyncHandler(async (req,res) => {
                 secure: true
             }
 
-            const {accessToken,newRefreshToken} = await generateAccessAndRefreshTokens(user._id)
+            const { accessToken, refreshToken: newRefreshToken } =
+                     await generateAccessAndRefreshTokens(user._id);
 
             return res.status(200)
                 .cookie("accessToken", accessToken, options)
@@ -221,6 +222,9 @@ const registerUser= asyncHandler(async (req,res) => {
     
     const changeCurrentPassword = asyncHandler(async(req,res) => {
         const {oldPassword,newPassword} = req.body
+        if(!oldPassword || !newPassword) {
+            throw new ApiError(400, "Both passwords are required")
+        }
         const user = await User.findById(req.user?._id)
         const isPasswordCorrect = await user.isPasswordCorrect(oldPassword)
         if(!isPasswordCorrect){
